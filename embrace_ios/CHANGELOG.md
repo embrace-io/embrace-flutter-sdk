@@ -1,5 +1,6 @@
 # 4.10.0
 
+* Raised the minimum supported iOS version to 15.0, as required by Embrace Apple SDK 7.x
 * Removed the native handlers for `setUserName`, `clearUserName`, `setUserEmail` and `clearUserEmail`
 
 # 4.9.0
