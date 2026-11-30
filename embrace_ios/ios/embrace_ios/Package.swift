@@ -6,7 +6,7 @@ import PackageDescription
 let package = Package(
     name: "embrace_ios",
     platforms: [
-        .iOS("13.0")
+        .iOS("15.0")
     ],
     products: [
         .library(name: "embrace-ios", targets: ["embrace_ios"])
