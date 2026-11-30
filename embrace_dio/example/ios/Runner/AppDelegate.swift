@@ -3,7 +3,6 @@ import UIKit
 import Flutter
 import EmbraceIO
 import EmbraceCore
-import EmbraceCrash
 
 @main
 @objc class AppDelegate: FlutterAppDelegate, FlutterImplicitEngineDelegate {

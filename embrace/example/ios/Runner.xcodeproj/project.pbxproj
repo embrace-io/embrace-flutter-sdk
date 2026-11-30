@@ -158,7 +158,6 @@
 			packageProductDependencies = (
 				78A3181F2AECB46A00862997 /* FlutterGeneratedPluginSwiftPackage */,
 				5479E9C54E1EF75912F963E0 /* EmbraceIO */,
-				9821E8728A97038FCF320070 /* EmbraceCrash */,
 			);
 			productName = Runner;
 			productReference = 97C146EE1CF9000F007C117D /* Runner.app */;
@@ -600,11 +599,6 @@
 		78A3181F2AECB46A00862997 /* FlutterGeneratedPluginSwiftPackage */ = {
 			isa = XCSwiftPackageProductDependency;
 			productName = FlutterGeneratedPluginSwiftPackage;
-		};
-		9821E8728A97038FCF320070 /* EmbraceCrash */ = {
-			isa = XCSwiftPackageProductDependency;
-			package = 15EFAD05C569CB085ED8ECFB /* XCRemoteSwiftPackageReference "embrace-apple-sdk" */;
-			productName = EmbraceCrash;
 		};
 /* End XCSwiftPackageProductDependency section */
 	};
