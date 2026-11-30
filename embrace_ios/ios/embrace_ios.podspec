@@ -17,7 +17,7 @@ Pod::Spec.new do |s|
   s.dependency 'Flutter'
   s.dependency 'EmbraceIO', '7.2.0'
   s.dependency 'OpenTelemetry-Swift-Api'
-  s.platform = :ios, '13.0'
+  s.platform = :ios, '15.0'
   s.swift_version = '5.0'
 
   # Flutter.framework does not contain a i386 slice.

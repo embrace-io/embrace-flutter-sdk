@@ -2,6 +2,9 @@ name: embrace
 
 env:
   ANDROID_API_LEVEL: 34
+  # Emulator 37.2.13.0. Pinned because the runner image's 37.3.10.0 hangs `flutter test`
+  # after the integration test finishes.
+  ANDROID_EMULATOR_BUILD: 16740729
   FLUTTER_VERSION: '3.47.2'
 
 on:
@@ -141,7 +144,8 @@ jobs:
           }
           JSON
 
-      # Cache the AVD (x86_64 + API 34); change API here if needed
+      # Cache the AVD (x86_64 + API 34); change API here if needed. The emulator build is part
+      # of the key so snapshots aren't restored into a different emulator version.
       - name: AVD cache
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         id: avd-cache
@@ -149,7 +153,7 @@ jobs:
           path: |
             ~/.android/avd/*
             ~/.android/adb*
-          key: avd-${{ runner.os }}-${{ runner.arch }}-api${{ env.ANDROID_API_LEVEL }}
+          key: avd-${{ runner.os }}-${{ runner.arch }}-api${{ env.ANDROID_API_LEVEL }}-emu${{ env.ANDROID_EMULATOR_BUILD }}
 
       # Prime the cache by creating the snapshot (do NOT disable snapshots)
       - name: Create AVD + snapshot (cache prime)
@@ -157,6 +161,7 @@ jobs:
         uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2.38.0
         with:
           api-level: ${{ env.ANDROID_API_LEVEL }}
+          emulator-build: ${{ env.ANDROID_EMULATOR_BUILD }}
           target: default
           arch: x86_64
           profile: pixel_5
@@ -165,9 +170,11 @@ jobs:
           script: echo "Generated AVD snapshot for caching."
 
       - name: Run Flutter integration tests
+        timeout-minutes: 20
         uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2.38.0
         with:
           api-level: ${{ env.ANDROID_API_LEVEL }}
+          emulator-build: ${{ env.ANDROID_EMULATOR_BUILD }}
           target: default
           arch: x86_64
           profile: pixel_5
