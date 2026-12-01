@@ -1,6 +1,10 @@
 # 4.10.0
 
+* Added `disable()`
+* Added `addUserSessionProperty`, `removeUserSessionProperty`, `endUserSession`, `getCurrentUserSessionId` and the `PropertyScope` enum
+* Deprecated `addSessionProperty`, `removeSessionProperty`, `endSession` and `getCurrentSessionId`
 * Deprecated `setUserName`, `clearUserName`, `setUserEmail` and `clearUserEmail`. `MethodChannelEmbrace` no longer sends these calls to the native plugins
+* Raised the minimum compatible Embrace Android SDK version to 9.5.0
 
 # 4.9.0
 
