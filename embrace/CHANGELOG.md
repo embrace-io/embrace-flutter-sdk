@@ -1,8 +1,18 @@
 # 4.10.0
 
+* Updated Embrace Android SDK to 9.5.0
+* Updated Embrace iOS SDK to 7.2.0
 * Raised the minimum supported iOS version to 15.0, as required by Embrace Apple SDK 7.x
+* `embrace_android` now compiles against Android SDK 37. Apps must use `compileSdk` 37 or higher
+* Updated `dartastic_opentelemetry_api` to 1.0.0-rc.4
+* Added `addUserSessionProperty`, `removeUserSessionProperty`, `endUserSession` and `getCurrentUserSessionId`, plus a `PropertyScope` enum (`userSession`, `process`, `permanent`), to match the naming in Embrace Android SDK 9.x and Apple SDK 7.x
+* Deprecated `addSessionProperty`, `removeSessionProperty`, `endSession` and `getCurrentSessionId`. They forward to the new user session methods
+* `endSession(clearUserInfo: true)` now clears only the user identifier and user personas, and is now honored on iOS
 * Deprecated `setUserName`, `clearUserName`, `setUserEmail` and `clearUserEmail`. They no longer do anything on iOS or Android and will be removed in a future release. User name and email are not supported by Embrace Apple SDK 7.x, and the Android behavior has been aligned to match. Use `setUserIdentifier`, user personas, or user session properties instead
-* `endSession(clearUserInfo: true)` now clears only the user identifier and user personas
+* Added `Embrace.disable()` to shut down the SDK at runtime. This stops the native SDK and the Dart-side instrumentation
+* Added slow and frozen frame detection. Slow frames (over 16ms build or raster time) are reported in batches as a `slow-frames` log, and frozen frames (700ms or more) as a `frozen-frame` warning log. Both include the current route when `EmbraceNavigationObserver` is in use
+* Added Dart UI isolate hang detection. Hangs of 700ms or more are recorded as an `emb-dart-isolate-hang` span
+* Added an `emb-app-background` span that is recorded while the app is in the background
 
 # 4.9.0
 

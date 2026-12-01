@@ -1,6 +1,8 @@
 # 4.10.0
 
+* Updated Embrace iOS SDK to 7.2.0
 * Raised the minimum supported iOS version to 15.0, as required by Embrace Apple SDK 7.x
+* Added native handlers for `disable()` and the user session API
 * Removed the native handlers for `setUserName`, `clearUserName`, `setUserEmail` and `clearUserEmail`
 
 # 4.9.0

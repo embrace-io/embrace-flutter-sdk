@@ -1,5 +1,8 @@
 # 4.10.0
 
+* Updated Embrace Android SDK to 9.5.0
+* Raised `compileSdk` to 37
+* Added native handlers for `disable()` and the user session API
 * Removed the native handlers for `setUserName`, `clearUserName`, `setUserEmail` and `clearUserEmail`
 
 # 4.9.0
