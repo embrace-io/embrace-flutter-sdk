@@ -1,27 +1,17 @@
 import Foundation
 import EmbraceIO
-// CocoaPods merges every embrace-apple-sdk subspec (including EmbraceSemantics) into a single
-// EmbraceIO module, so SpanErrorCode is already visible there. SPM keeps them as separate
-// modules, so it needs this import explicitly; canImport keeps both build paths working.
-#if canImport(EmbraceSemantics)
-import EmbraceSemantics
-#endif
-import OpenTelemetryApi
 
 class EmbraceSpanRepository {
 
-    private var spans: [String : Span] = [:]
+    private var spans: [String : EmbraceSpan] = [:]
 
     func startSpan(name: String, parentSpanId: String?, startTimeMs: Int?) -> String? {
-        if let client = Embrace.client {
-            let builder = client
-                .buildSpan(name: name)
-                .setStartTime(time: createDate(timeMs: startTimeMs) ?? Date())
-            if let span = findSpan(id: parentSpanId) {
-                builder.setParent(span)
-            }
-            let span = builder.startSpan()
-            let spanId = span.context.spanId.hexString
+        if let span = EmbraceIO.shared.createSpan(
+            name: name,
+            parentSpan: findSpan(id: parentSpanId),
+            startTime: createDate(timeMs: startTimeMs) ?? Date()
+        ) {
+            let spanId = span.context.spanId
             spans[spanId] = span
             return spanId
         }
@@ -38,22 +28,17 @@ class EmbraceSpanRepository {
     }
 
     func addSpanEvent(spanId: String, name: String, timestampMs: Int?, attributes: Dictionary<String, String>?) -> Bool {
-        if let client = Embrace.client,
-           let span = findSpan(id: spanId) {
+        if let span = findSpan(id: spanId) {
             let startDate = createDate(timeMs: timestampMs) ?? Date()
-            let attrs = (attributes ?? [:]).mapValues { val in AttributeValue(val) }
-            span.addEvent(name: name, attributes: attrs, timestamp: startDate)
-            client.flush(span)
+            span.addEvent(name: name, type: nil, timestamp: startDate, attributes: attributes ?? [:])
             return true
         }
         return false
     }
 
     func addSpanAttribute(spanId: String, key: String, value: String) -> Bool {
-        if let client = Embrace.client,
-           let span = findSpan(id: spanId) {
+        if let span = findSpan(id: spanId) {
             span.setAttribute(key: key, value: value)
-            client.flush(span)
             return true
         }
         return false
@@ -67,30 +52,17 @@ class EmbraceSpanRepository {
         parentSpanId: String?,
         attributes: Dictionary<String, String>?,
         events: Array<Dictionary<String, Any>>) -> Bool {
-            if let client = Embrace.client {
-                let builder = client
-                    .buildSpan(name: name)
-                    .setStartTime(time: createDate(timeMs: startTimeMs) ?? Date())
-
-                if let parentSpan = findSpan(id: parentSpanId) {
-                    builder.setParent(parentSpan)
-                }
-                let span = builder.startSpan()
-
-                if let attrs = attributes {
-                    attrs.forEach { (key: String, value: String) in
-                        span.setAttribute(key: key, value: value)
-                    }
-                }
-
+            if let span = EmbraceIO.shared.createSpan(
+                name: name,
+                parentSpan: findSpan(id: parentSpanId),
+                startTime: createDate(timeMs: startTimeMs) ?? Date(),
+                attributes: attributes ?? [:]
+            ) {
                 events.forEach { (dict: Dictionary<String, Any>) in
                     if let name = dict["name"] as? String,
                        let timestampDate = createDate(timeMs: dict["timestampMs"] as? Int ?? 0),
                        let eventAttrs = dict["attributes"] as? Dictionary<String, String> {
-                        let mappedAttrs = eventAttrs.mapValues { str in
-                            AttributeValue(str)
-                        }
-                        span.addEvent(name: name, attributes: mappedAttrs, timestamp: timestampDate)
+                        span.addEvent(name: name, type: nil, timestamp: timestampDate, attributes: eventAttrs)
                     }
                 }
 
@@ -99,19 +71,19 @@ class EmbraceSpanRepository {
             }
             return false
         }
-    
-    private func endSpan(span: Span, endTimeMs: Int?, errorCode: String?) {
+
+    private func endSpan(span: EmbraceSpan, endTimeMs: Int?, errorCode: String?) {
         let endDate = createDate(timeMs: endTimeMs) ?? Date()
         let code = mapErrorCode(code: errorCode)
 
         if (code != nil) {
-            span.end(errorCode: code, time: endDate)
+            span.end(errorCode: code, endTime: endDate)
         } else {
-            span.end(time: endDate)
+            span.end(endTime: endDate)
         }
     }
 
-    private func mapErrorCode(code: String?) -> SpanErrorCode? {
+    private func mapErrorCode(code: String?) -> EmbraceSpanErrorCode? {
         if (code == "failure") {
             return .failure
         } else if (code == "abandon") {
@@ -123,7 +95,7 @@ class EmbraceSpanRepository {
         }
     }
 
-    func findSpan(id: String?) -> Span? {
+    func findSpan(id: String?) -> EmbraceSpan? {
         guard let id = id else {
             return nil
         }

@@ -2,7 +2,6 @@ import Foundation
 import UIKit
 import Flutter
 import EmbraceIO
-import EmbraceCore
 
 @main
 @objc class AppDelegate: FlutterAppDelegate, FlutterImplicitEngineDelegate {
@@ -10,14 +9,12 @@ import EmbraceCore
     override init() {
         super.init()
         do {
-            try Embrace
-                .setup(
-                    options: Embrace.Options(
-                        appId: "12345",
-                        platform: .flutter
-                    )
+            try EmbraceIO.start(
+                options: .withAppId(
+                    "12345",
+                    platform: .flutter
                 )
-                .start()
+            )
         } catch let e {
             print("Error starting Embrace \(e.localizedDescription)")
         }
