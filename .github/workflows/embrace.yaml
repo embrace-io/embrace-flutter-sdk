@@ -432,6 +432,9 @@ jobs:
 
 
   pana:
+    # pana resolves dependencies from pub.dev. Release candidates bump the inter-package
+    # constraints to a version that isn't published until the PR merges, so pana always fails on them.
+    if: ${{ !contains(github.event.pull_request.labels.*.name, 'release-candidate') }}
     defaults:
       run:
         working-directory: embrace
