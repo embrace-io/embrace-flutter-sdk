@@ -16,14 +16,13 @@ import EmbraceIO
                 .addDefaults()
                 .addPushNotificationCaptureService(withOptions: .init(captureData: false))
                 .build()
-            try EmbraceIO.setup(
+            try EmbraceIO.start(
                 options: .withAppId(
                     "12345",
                     platform: .flutter,
                     captureServices: captureServices
                 )
             )
-            try EmbraceIO.shared.start()
         } catch let e {
             print("Error starting Embrace \(e.localizedDescription)")
         }

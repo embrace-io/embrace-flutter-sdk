@@ -97,7 +97,6 @@ public class EmbracePlugin: NSObject, FlutterPlugin {
     // OTel keys
     static let SpanScreenView = "emb-screen-view"
     static let AttrViewName = "view.name"
-    static let AttrEmbType = "emb.type"
     static let AttrUrl = "url.full"
     static let AttrHttpMethod = "http.request.method"
     static let AttrHttpStatusCode = "http.response.status_code"
@@ -106,8 +105,6 @@ public class EmbracePlugin: NSObject, FlutterPlugin {
     static let AttrErrorMessage = "error.message"
     static let AttrTraceId = "emb.trace_id"
     static let AttrW3cTraceparent = "emb.w3c_traceparent"
-    static let TypeUxView = "ux.view"
-    static let TypeNetworkRequest = "perf.network_request"
     static let AttrExcStacktrace = "exception.stacktrace"
     static let AttrExcType = "exception.type"
     static let AttrExcMessage = "exception.message"
@@ -205,17 +202,17 @@ public class EmbracePlugin: NSObject, FlutterPlugin {
     }
 
     private func handleAttachSdkCall(_ call: FlutterMethodCall, result: @escaping FlutterResult) {
-        var started = false
-        if let client = Embrace.client,
+        let client = EmbraceIO.shared
+        let started = client.state == .started
+
+        if started,
            let args = call.arguments as? [String: Any],
            let flutterSdkVersion = args[EmbracePlugin.EmbraceFlutterSdkVersionArgName] as? String,
            let dartRuntimeVersion = args[EmbracePlugin.DartRuntimeVersionArgName] as? String {
-            started = client.state == .started
-
-            if (started) { // fallback to starting the SDK here, but log a warning.
-                try? client.metadata.addResource(key: "emb_flutter_sdk_version", value: flutterSdkVersion, lifespan:.process)
-                try? client.metadata.addResource(key: "emb_dart_runtime_version", value: dartRuntimeVersion, lifespan:.process)
-            }
+            client.addResources([
+                "emb_flutter_sdk_version": flutterSdkVersion,
+                "emb_dart_runtime_version": dartRuntimeVersion
+            ])
         }
 
         // 'attach' to the iOS SDK at this point by requesting any information
@@ -235,7 +232,7 @@ public class EmbracePlugin: NSObject, FlutterPlugin {
         callAppleSdk { client in
             if let args = call.arguments as? [String: Any],
                 let message = args[EmbracePlugin.MessageArgName] as? String {
-                client.add(event: .breadcrumb(message, properties: [:]))
+                client.addBreadcrumb(message)
             }
             result(nil)
         }
@@ -261,7 +258,7 @@ public class EmbracePlugin: NSObject, FlutterPlugin {
                         "category" : category
                     ]
                 ]
-                try? client.add(event: .push(userInfo: pushData as [AnyHashable : Any]))
+                client.addPushNotificationEvent(userInfo: pushData as [AnyHashable : Any])
             }
             result(nil)
         }
@@ -315,7 +312,6 @@ public class EmbracePlugin: NSObject, FlutterPlugin {
                 let w3cTraceparent = args[EmbracePlugin.W3cTraceparentArgName] as? String
 
                 let attrs: [String : String?] = [
-                    EmbracePlugin.AttrEmbType : EmbracePlugin.TypeNetworkRequest,
                     EmbracePlugin.AttrUrl : sanitizedUrl,
                     EmbracePlugin.AttrHttpMethod: method,
                     EmbracePlugin.AttrHttpStatusCode : statusCode,
@@ -328,20 +324,18 @@ public class EmbracePlugin: NSObject, FlutterPlugin {
                 let filteredAttrs = attrs.compactMapValues { $0 }
 
                 // construct span
-                let builder = client.buildSpan(name: method + " " + path)
-                filteredAttrs.forEach { (key: String, value: String) in
-                    builder.setAttribute(key: key, value: value)
+                if let span = client.createSpan(
+                    name: method + " " + path,
+                    type: .networkRequest,
+                    startTime: Date(timeIntervalSince1970: TimeInterval(startTime) / 1000),
+                    attributes: filteredAttrs
+                ) {
+                    if (w3cTraceparent == nil) {
+                        let traceParent = buildTraceparent(traceId: span.context.traceId, spanId: span.context.spanId)
+                        span.setAttribute(key: EmbracePlugin.AttrW3cTraceparent, value: traceParent)
+                    }
+                    span.end(endTime: Date(timeIntervalSince1970: TimeInterval(endTime) / 1000))
                 }
-                let span = builder.setStartTime(time: Date(timeIntervalSince1970: TimeInterval(startTime) / 1000))
-                    .startSpan()
-
-                if (w3cTraceparent == nil) {
-                    let trid = span.context.traceId.hexString
-                    let spid = span.context.spanId.hexString
-                    let traceParent = W3C.traceparent(traceId: trid, spanId: spid, sampled: true)
-                    span.setAttribute(key: EmbracePlugin.AttrW3cTraceparent, value: traceParent)
-                }
-                span.end(time: Date(timeIntervalSince1970: TimeInterval(endTime) / 1000))
             }
             result(nil)
         }
@@ -363,7 +357,7 @@ public class EmbracePlugin: NSObject, FlutterPlugin {
         return components.path
     }
 
-    private var viewSpanDict: [String : Span] = [:]
+    private var viewSpanDict: [String : EmbraceSpan] = [:]
 
     private func handleStartViewCall(_ call: FlutterMethodCall, result: @escaping FlutterResult) {
         callAppleSdk { client in
@@ -372,10 +366,11 @@ public class EmbracePlugin: NSObject, FlutterPlugin {
 
                 // End the previous view if one already exists.
                 viewSpanDict.removeValue(forKey: viewName)?.end()
-                viewSpanDict[viewName] = client.buildSpan(name: EmbracePlugin.SpanScreenView)
-                    .setAttribute(key: EmbracePlugin.AttrViewName, value: viewName)
-                    .setAttribute(key: EmbracePlugin.AttrEmbType, value: EmbracePlugin.TypeUxView)
-                    .startSpan()
+                viewSpanDict[viewName] = client.createSpan(
+                    name: EmbracePlugin.SpanScreenView,
+                    type: .view,
+                    attributes: [EmbracePlugin.AttrViewName: viewName]
+                )
             }
             result(nil)
         }
@@ -393,7 +388,7 @@ public class EmbracePlugin: NSObject, FlutterPlugin {
 
     private func handleGetDeviceIdCall(_ call: FlutterMethodCall, result: @escaping FlutterResult) {
         callAppleSdk { client in
-            result(client.currentDeviceId())
+            result(client.deviceId)
         }
     }
 
@@ -415,7 +410,7 @@ public class EmbracePlugin: NSObject, FlutterPlugin {
         callAppleSdk { client in
             if let args = call.arguments as? [String: Any],
                 let userId = args[EmbracePlugin.UserIdentifierArgName] as? String {
-                client.metadata.userIdentifier = userId
+                client.userIdentifier = userId
             }
             result(nil)
         }
@@ -423,21 +418,21 @@ public class EmbracePlugin: NSObject, FlutterPlugin {
 
     private func handleClearUserIdentifierCall(_ call: FlutterMethodCall, result: @escaping FlutterResult) {
         callAppleSdk { client in
-            client.metadata.userIdentifier = nil
+            client.userIdentifier = nil
             result(nil)
         }
     }
 
     private func handleSetUserAsPayerCall(_ call: FlutterMethodCall, result: @escaping FlutterResult) {
         callAppleSdk { client in
-            try? client.metadata.add(persona: PersonaTag("payer"), lifespan: .process)
+            client.addPersona("payer", lifespan: .process)
             result(nil)
         }
     }
 
     private func handleClearUserAsPayerCall(_ call: FlutterMethodCall, result: @escaping FlutterResult) {
         callAppleSdk { client in
-            try? client.metadata.remove(persona: PersonaTag("payer"), lifespan: .process)
+            client.removePersona("payer", lifespan: .process)
             result(nil)
         }
     }
@@ -446,7 +441,7 @@ public class EmbracePlugin: NSObject, FlutterPlugin {
         callAppleSdk { client in
             if let args = call.arguments as? [String: Any],
                 let persona = args[EmbracePlugin.UserPersonaArgName] as? String {
-                    try? client.metadata.add(persona: PersonaTag(persona), lifespan: .process)
+                    client.addPersona(persona, lifespan: .process)
                 }
             result(nil)
         }
@@ -456,7 +451,7 @@ public class EmbracePlugin: NSObject, FlutterPlugin {
         callAppleSdk { client in
             if let args = call.arguments as? [String: Any],
                 let persona = args[EmbracePlugin.UserPersonaArgName] as? String {
-                    try? client.metadata.remove(persona: PersonaTag(persona), lifespan: .process)
+                    client.removePersona(persona, lifespan: .process)
                 }
             result(nil)
         }
@@ -464,7 +459,7 @@ public class EmbracePlugin: NSObject, FlutterPlugin {
 
     private func handleClearAllUserPersonasCall(_ call: FlutterMethodCall, result: @escaping FlutterResult) {
         callAppleSdk { client in
-            try? client.metadata.removeAllPersonas()
+            client.removeAllPersonas(lifespans: [])
             result(nil)
         }
     }
@@ -481,9 +476,9 @@ public class EmbracePlugin: NSObject, FlutterPlugin {
                         case "process":
                             lifespan = .process
                         default:
-                            lifespan = .session
+                            lifespan = .userSession
                     }
-                    try? client.metadata.addProperty(key: keyStr, value: valueStr, lifespan: lifespan)
+                    client.setProperty(key: keyStr, value: valueStr, lifespan: lifespan)
                 }
             result(nil)
         }
@@ -493,8 +488,8 @@ public class EmbracePlugin: NSObject, FlutterPlugin {
         callAppleSdk { client in
             if let args = call.arguments as? [String: Any],
                 let keyStr = args[EmbracePlugin.KeyArgName] as? String {
-                    for lifespan in [MetadataLifespan.session, .process, .permanent] {
-                        try? client.metadata.removeProperty(key: keyStr, lifespan: lifespan)
+                    for lifespan in [MetadataLifespan.userSession, .process, .permanent] {
+                        client.setProperty(key: keyStr, value: nil, lifespan: lifespan)
                     }
                 }
             result(nil)
@@ -503,7 +498,7 @@ public class EmbracePlugin: NSObject, FlutterPlugin {
 
     private func handleEndUserSessionCall(_ call: FlutterMethodCall, result: @escaping FlutterResult) {
         callAppleSdk { client in
-            client.endCurrentSession()
+            client.endUserSession()
             result(nil)
         }
     }
@@ -551,12 +546,12 @@ public class EmbracePlugin: NSObject, FlutterPlugin {
 
     private func handleGetCurrentUserSessionIdCall(_ call: FlutterMethodCall, result: @escaping FlutterResult) {
         callAppleSdk { client in
-            result(client.currentSessionId())
+            result(client.currentUserSessionId)
         }
     }
 
     private func handleGetSdkVersionCall(_ call: FlutterMethodCall, result: @escaping FlutterResult) {
-        result(Embrace.sdkVersion)
+        result(EmbraceIO.sdkVersion)
     }
 
     private func handleStartSpanCall(_ call: FlutterMethodCall, result: @escaping FlutterResult) {
@@ -639,9 +634,9 @@ public class EmbracePlugin: NSObject, FlutterPlugin {
             if let args = call.arguments as? [String: Any],
                 let traceId = args[EmbracePlugin.TraceIdArgName] as? String,
                 let spanId = args[EmbracePlugin.SpanIdArgName] as? String {
-                result(W3C.traceparent(traceId: traceId, spanId: spanId, sampled: true))
+                result(buildTraceparent(traceId: traceId, spanId: spanId))
             } else {
-                result(W3C.traceparent(traceId: TraceId.random().hexString, spanId: SpanId.random().hexString, sampled: true))
+                result(buildTraceparent(traceId: TraceId.random().hexString, spanId: SpanId.random().hexString))
             }
         }
     }
@@ -651,7 +646,7 @@ public class EmbracePlugin: NSObject, FlutterPlugin {
             if let args = call.arguments as? [String: Any],
                 let spanId = args[EmbracePlugin.SpanIdArgName] as? String,
                 let span = repository.findSpan(id: spanId) {
-                result(span.context.traceId.hexString)
+                result(span.context.traceId)
             } else {
                 result(nil)
             }
@@ -670,8 +665,14 @@ public class EmbracePlugin: NSObject, FlutterPlugin {
         result(nil)
     }
 
-    private func callAppleSdk<T>(action: (Embrace) -> T) -> T? {
-        guard let client = Embrace.client, client.state == .started else {
+    // Builds a sampled, version 00 W3C traceparent header value.
+    private func buildTraceparent(traceId: String, spanId: String) -> String {
+        return "00-\(traceId)-\(spanId)-01"
+    }
+
+    private func callAppleSdk<T>(action: (EmbraceIO) -> T) -> T? {
+        let client = EmbraceIO.shared
+        guard client.state == .started else {
             return nil
         }
         return action(client)
