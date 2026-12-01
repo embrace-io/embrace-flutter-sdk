@@ -1,6 +1,6 @@
 # 4.10.0
 
-* Version bump
+* Version bump to align with other components
 
 # 4.9.0
 
