@@ -32,9 +32,9 @@ jobs:
           path: ${{ env.REPO_PATH }}
           persist-credentials: false
 
-      - name: Setup yq
-        run: |
-          sudo snap install yq
+      # yq is preinstalled on GitHub's Ubuntu runners; installing it from the Snap Store is flaky.
+      - name: Check yq
+        run: yq --version
 
       - name: Verify Package Versions
         run: |
@@ -74,9 +74,9 @@ jobs:
           path: ${{ env.REPO_PATH }}
           persist-credentials: true
 
-      - name: Setup yq
-        run: |
-          sudo snap install yq
+      # yq is preinstalled on GitHub's Ubuntu runners; installing it from the Snap Store is flaky.
+      - name: Check yq
+        run: yq --version
 
       - name: Parse Version
         run: |
