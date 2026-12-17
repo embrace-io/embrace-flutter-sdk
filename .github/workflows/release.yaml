@@ -1,3 +1,6 @@
+# Validates a release and, unless dry-run, pushes the release tag and dispatches
+# publish_flutter_packages.yaml on it. Publishing, the GitHub release, and the SDK
+# version record happen in that workflow, which pub.dev trusts via OIDC.
 name: Release
 
 env:
@@ -7,13 +10,13 @@ on:
   workflow_dispatch:
     inputs:
       dry-run:
-        description: 'Validate but do not push the package'
+        description: 'Validate but do not tag or publish'
         type: boolean
         required: true
   workflow_call:
     inputs:
       dry-run:
-        description: 'Validate but do not push the package'
+        description: 'Validate but do not tag or publish'
         type: boolean
         required: true
 
@@ -51,20 +54,46 @@ jobs:
         env:
           SDK_VERSION_TOKEN: ${{ secrets.SDK_VERSION_TOKEN }}
 
-  publish-packages:
-    name: Publish Packages
+  # Validates each package without credentials. pub.dev only accepts OIDC tokens from
+  # tag-ref runs, so auth can't be checked here; it is exercised by the real publish.
+  validate-packages:
+    name: Validate Package
     needs: verify-versions
-    uses: ./.github/workflows/publish_flutter_packages.yaml # zizmor: ignore[secrets-inherit]
-    with:
-      dry-run: ${{ inputs.dry-run }}
-    secrets: inherit
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
 
-  create-release:
-    name: Create Release
-    needs: publish-packages
+    strategy:
+      matrix:
+        package: ['embrace_platform_interface', 'embrace_ios', 'embrace_android', 'embrace', 'embrace_dio', 'embrace_go_router']
+      fail-fast: true
+
+    steps:
+      - name: 📚 Git Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: 🐦 Setup Flutter
+        uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2 # v2.23.0
+        with:
+          flutter-version: '3.38.5'
+          channel: stable
+          cache: true
+
+      - name: Publish Dry Run
+        timeout-minutes: 5
+        run: |
+          cd ${{ matrix.package }}
+          flutter config --no-analytics
+          flutter pub publish --dry-run || [ $? -eq 65 ]
+
+  tag-and-publish:
+    name: Tag and Publish
+    needs: validate-packages
     runs-on: ubuntu-latest
     permissions:
-      contents: write
+      contents: write # Push the release tag
+      actions: write  # Dispatch the publish workflow
     steps:
       - name: 📚 Git Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -98,24 +127,18 @@ jobs:
         if: ${{ inputs.dry-run == false }}
         run: |
           cd ${{ env.REPO_PATH }}
-          git push --tags
+          git push origin "refs/tags/${PACKAGE_VERSION}"
+        env:
+          PACKAGE_VERSION: ${{ env.PACKAGE_VERSION }}
 
-      - name: Create Release
+      # Tags pushed with GITHUB_TOKEN don't trigger push events, so dispatch the publish
+      # workflow on the tag explicitly. pub.dev requires the run to be on the tag ref.
+      - name: Dispatch Publish Workflow
         if: ${{ inputs.dry-run == false }}
         run: |
           cd ${{ env.REPO_PATH }}
-          gh release create ${PACKAGE_VERSION} -t ${PACKAGE_VERSION} -F embrace/CHANGELOG.md
+          gh workflow run publish_flutter_packages.yaml --ref "${PACKAGE_VERSION}"
+          echo "Dispatched publish_flutter_packages.yaml on ${PACKAGE_VERSION}: ${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/workflows/publish_flutter_packages.yaml"
         env:
           GH_TOKEN: ${{ github.token }}
           PACKAGE_VERSION: ${{ env.PACKAGE_VERSION }}
-
-      - name: Record SDK Version History
-        uses: embrace-io/public-actions/upload-sdk-version@1841c9025e9640e5bbf83db6900b828df30addeb
-        if: ${{ inputs.dry-run == false }}
-        with:
-          platform: 'flutter'
-          version: ${{ env.PACKAGE_VERSION }}
-          dryRun: false
-          uploadUrl: ${{ vars.SDK_VERSION_URL }}
-        env:
-          SDK_VERSION_TOKEN: ${{ secrets.SDK_VERSION_TOKEN }}

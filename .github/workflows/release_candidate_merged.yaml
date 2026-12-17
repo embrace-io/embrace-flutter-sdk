@@ -2,7 +2,8 @@
 name: RC Release
 
 permissions:
-  contents: write
+  contents: write # release.yaml pushes the release tag
+  actions: write  # release.yaml dispatches the publish workflow
 
 on:
   pull_request:
