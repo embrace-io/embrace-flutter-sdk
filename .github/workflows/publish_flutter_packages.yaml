@@ -19,6 +19,9 @@ on:
 permissions:
   contents: read
 
+# Queue runs on the same tag (e.g. release.yaml's dispatch plus a manual tag push) so they
+# don't publish in parallel. Cancelling isn't needed: published pub.dev versions can't be
+# overwritten and re-runs skip completed work, so queueing just avoids a half-finished run.
 concurrency:
   group: publish-${{ github.ref }}
   cancel-in-progress: false
