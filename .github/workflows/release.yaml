@@ -76,21 +76,24 @@ jobs:
       - name: 🐦 Setup Flutter
         uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2 # v2.23.0
         with:
-          flutter-version: '3.38.5'
+          flutter-version: '3.47.2'
           channel: stable
           cache: true
 
+      # --ignore-warnings lets warnings pass but still fails on validation errors.
       - name: Publish Dry Run
         timeout-minutes: 5
+        working-directory: ${{ matrix.package }}
         run: |
-          cd ${{ matrix.package }}
           flutter config --no-analytics
-          flutter pub publish --dry-run || [ $? -eq 65 ]
+          flutter pub publish --dry-run --ignore-warnings
 
   tag-and-publish:
     name: Tag and Publish
     needs: validate-packages
     runs-on: ubuntu-latest
+    # Must exceed the publish run it watches: tag check + 6 sequential packages (20m each) + release.
+    timeout-minutes: 150
     permissions:
       contents: write # Push the release tag
       actions: write  # Dispatch the publish workflow
@@ -133,12 +136,19 @@ jobs:
 
       # Tags pushed with GITHUB_TOKEN don't trigger push events, so dispatch the publish
       # workflow on the tag explicitly. pub.dev requires the run to be on the tag ref.
-      - name: Dispatch Publish Workflow
+      # Watch the dispatched run so a failed publish also fails this workflow.
+      - name: Dispatch and Watch Publish Workflow
         if: ${{ inputs.dry-run == false }}
         run: |
           cd ${{ env.REPO_PATH }}
-          gh workflow run publish_flutter_packages.yaml --ref "${PACKAGE_VERSION}"
-          echo "Dispatched publish_flutter_packages.yaml on ${PACKAGE_VERSION}: ${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/workflows/publish_flutter_packages.yaml"
+          RUN_URL=$(gh workflow run publish_flutter_packages.yaml --ref "${PACKAGE_VERSION}" \
+            | grep -oE 'https://[^ ]+/actions/runs/[0-9]+')
+          if [ -z "${RUN_URL}" ]; then
+            echo "::error::Could not determine the dispatched publish run URL"
+            exit 1
+          fi
+          echo "::notice::Publish run: ${RUN_URL}"
+          gh run watch "${RUN_URL##*/}" --exit-status --interval 30
         env:
           GH_TOKEN: ${{ github.token }}
           PACKAGE_VERSION: ${{ env.PACKAGE_VERSION }}

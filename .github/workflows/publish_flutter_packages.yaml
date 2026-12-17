@@ -73,25 +73,32 @@ jobs:
         with:
           persist-credentials: false
 
+      - name: 🐦 Setup Flutter
+        uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2 # v2.23.0
+        with:
+          flutter-version: '3.47.2'
+          channel: stable
+          cache: false
+
+      # Warm the pub cache so the Publish step only has to build and upload the archive.
+      - name: Resolve dependencies
+        working-directory: ${{ matrix.package }}
+        run: |
+          flutter config --no-analytics
+          flutter pub get
+
       # setup-dart creates the pub.dev OIDC token and registers it with `dart pub token add`.
-      # It runs before flutter-action so Flutter's dart takes precedence on PATH.
+      # The token expires after 5 minutes, so it runs right before Publish. `flutter pub publish`
+      # uses Flutter's bundled Dart whatever the PATH order, and still reads the token.
       - name: 🎯 Setup pub.dev OIDC token
         uses: dart-lang/setup-dart@2286a0c042b44434fe26d292bbce8d34f7ec662b # v1.8.2
         with:
           cache: false
 
-      - name: 🐦 Setup Flutter
-        uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2 # v2.23.0
-        with:
-          flutter-version: '3.38.5'
-          channel: stable
-          cache: false
-
       - name: Publish
         timeout-minutes: 5  # Fail fast instead of hanging if auth or upload stalls
+        working-directory: ${{ matrix.package }}
         run: |
-          cd ${{ matrix.package }}
-          flutter config --no-analytics
           PACKAGE_NAME=$(yq -r .name pubspec.yaml)
           PACKAGE_VERSION=$(yq -r .version pubspec.yaml)
           STATUS=$(curl -s -o /dev/null -w "%{http_code}" "https://pub.dev/api/packages/${PACKAGE_NAME}/versions/${PACKAGE_VERSION}")
