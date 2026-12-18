@@ -1,28 +1,68 @@
-name: Publish Package
+# Publishes all packages to pub.dev using automated publishing (GitHub Actions OIDC),
+# then creates the GitHub release and records the SDK version.
+#
+# pub.dev only accepts OIDC tokens from runs on a tag matching the configured pattern
+# ({{version}}, e.g. 4.11.0), so this workflow must run on a release tag ref:
+# - release.yaml pushes the tag and dispatches this workflow on it (tags pushed with
+#   GITHUB_TOKEN don't trigger push events, but can dispatch workflows).
+# - Pushing a release tag manually also triggers it.
+# Re-running is safe: versions already on pub.dev and an existing GitHub release are skipped.
+# See https://dart.dev/tools/pub/automated-publishing
+name: Publish Packages
 
 on:
+  push:
+    tags:
+      - '[0-9]+.[0-9]+.[0-9]+*'
   workflow_dispatch:
-    inputs:
-      dry-run:
-        description: 'Validate but do not push the package'
-        type: boolean
-        required: true
-  workflow_call:
-    inputs:
-      dry-run:
-        description: 'Validate but do not push the package'
-        type: boolean
-        required: true
 
 permissions:
   contents: read
 
+# Queue runs on the same tag (e.g. release.yaml's dispatch plus a manual tag push) so they
+# don't publish in parallel. Cancelling isn't needed: published pub.dev versions can't be
+# overwritten and re-runs skip completed work, so queueing just avoids a half-finished run.
+concurrency:
+  group: publish-${{ github.ref }}
+  cancel-in-progress: false
+
 jobs:
+  verify-tag:
+    name: Verify Tag
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Require a tag ref
+        if: ${{ github.ref_type != 'tag' }}
+        run: |
+          echo "::error::This workflow must run on a release tag (got ${GITHUB_REF}). Dispatch it with --ref <tag>."
+          exit 1
+
+      - name: 📚 Git Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Verify Package Versions
+        run: ./verify_versions.sh
+
+      - name: Verify tag matches package version
+        run: |
+          PACKAGE_VERSION=$(yq -r .version embrace/pubspec.yaml)
+          if [ "${GITHUB_REF_NAME}" != "${PACKAGE_VERSION}" ]; then
+            echo "::error::Tag ${GITHUB_REF_NAME} does not match package version ${PACKAGE_VERSION}"
+            exit 1
+          fi
+
   publish:
     name: Publish Package
-
+    needs: verify-tag
     runs-on: ubuntu-latest
     timeout-minutes: 20
+    environment: pub.dev
+    permissions:
+      contents: read
+      id-token: write # Required for pub.dev automated publishing (OIDC)
 
     strategy:
       matrix:
@@ -39,27 +79,29 @@ jobs:
       - name: 🐦 Setup Flutter
         uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2 # v2.23.0
         with:
-          flutter-version: '3.3.1'
+          flutter-version: '3.47.2'
           channel: stable
-          cache: true
+          cache: false
 
-      - name: Get Publishing Credentials
+      # Warm the pub cache so the Publish step only has to build and upload the archive.
+      - name: Resolve dependencies
+        working-directory: ${{ matrix.package }}
         run: |
-          mkdir -p $XDG_CONFIG_HOME/dart
-          cat <<EOF > $XDG_CONFIG_HOME/dart/pub-credentials.json
-          ${{ secrets.FLUTTER_PUB_CREDENTIALS }}
-          EOF
-
-      - name: Publish Dry Run
-        run: |
-          cd ${{ matrix.package }}
           flutter config --no-analytics
-          flutter pub publish --dry-run || [ $? -eq 65 ]
+          flutter pub get
+
+      # setup-dart creates the pub.dev OIDC token and registers it with `dart pub token add`.
+      # The token expires after 5 minutes, so it runs right before Publish. `flutter pub publish`
+      # uses Flutter's bundled Dart whatever the PATH order, and still reads the token.
+      - name: 🎯 Setup pub.dev OIDC token
+        uses: dart-lang/setup-dart@2286a0c042b44434fe26d292bbce8d34f7ec662b # v1.8.2
+        with:
+          cache: false
 
       - name: Publish
-        if: ${{ inputs.dry-run == false }}
+        timeout-minutes: 5  # Fail fast instead of hanging if auth or upload stalls
+        working-directory: ${{ matrix.package }}
         run: |
-          cd ${{ matrix.package }}
           PACKAGE_NAME=$(yq -r .name pubspec.yaml)
           PACKAGE_VERSION=$(yq -r .version pubspec.yaml)
           STATUS=$(curl -s -o /dev/null -w "%{http_code}" "https://pub.dev/api/packages/${PACKAGE_NAME}/versions/${PACKAGE_VERSION}")
@@ -67,4 +109,37 @@ jobs:
             echo "${PACKAGE_NAME} ${PACKAGE_VERSION} is already published, skipping."
             exit 0
           fi
-          flutter pub publish -f
+          flutter pub publish --force
+
+  create-release:
+    name: Create Release
+    needs: publish
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - name: 📚 Git Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Create GitHub Release
+        run: |
+          if gh release view "${GITHUB_REF_NAME}" > /dev/null 2>&1; then
+            echo "Release ${GITHUB_REF_NAME} already exists, skipping."
+            exit 0
+          fi
+          gh release create "${GITHUB_REF_NAME}" --verify-tag -t "${GITHUB_REF_NAME}" -F embrace/CHANGELOG.md
+        env:
+          GH_TOKEN: ${{ github.token }}
+
+      - name: Record SDK Version History
+        uses: embrace-io/public-actions/upload-sdk-version@1841c9025e9640e5bbf83db6900b828df30addeb
+        with:
+          platform: 'flutter'
+          version: ${{ github.ref_name }}
+          dryRun: false
+          uploadUrl: ${{ vars.SDK_VERSION_URL }}
+        env:
+          SDK_VERSION_TOKEN: ${{ secrets.SDK_VERSION_TOKEN }}
