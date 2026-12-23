@@ -119,7 +119,7 @@ class MethodChannelEmbrace extends EmbracePlatform {
 
   /// Minimum Embrace Android SDK version compatible with this version of
   /// the Embrace Flutter SDK
-  static const String minimumAndroidVersion = '9.5.0';
+  static const String minimumAndroidVersion = '9.5.1';
 
   /// The method channel used to interact with the native platform.
   @visibleForTesting
