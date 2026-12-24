@@ -94,7 +94,7 @@ jobs:
       # The token expires after 5 minutes, so it runs right before Publish. `flutter pub publish`
       # uses Flutter's bundled Dart whatever the PATH order, and still reads the token.
       - name: 🎯 Setup pub.dev OIDC token
-        uses: dart-lang/setup-dart@2286a0c042b44434fe26d292bbce8d34f7ec662b # v1.8.2
+        uses: dart-lang/setup-dart@cee4e449d4fea02e63936d7de06aebedcd436e91 # v1.9.0
         with:
           cache: false
 
